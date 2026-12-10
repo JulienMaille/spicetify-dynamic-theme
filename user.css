@@ -825,7 +825,6 @@ html[data-theme="light"] div:has(> div > button[class*="legacy-chip"]) {
     --background-highlight: transparent !important;
     --background-press: transparent !important;
     --background-color: transparent !important;
-    opacity: 1 !important;
     box-shadow: none !important;
     backdrop-filter: blur(20px) saturate(1.4);
     -webkit-backdrop-filter: blur(20px) saturate(1.4);
