@@ -190,6 +190,58 @@ body::before {
     border-color: transparent !important;
 }
 
+/* Library list: Spotify puts a heavy black shadow under the header as soon
+ * as the list scrolls, a dark band over the cover background (the clipped,
+ * shadowed item under the Playlists/Podcasts row). Kill that shadow and fade
+ * the list's own top and bottom instead, each end only while there's more to
+ * scroll that way (scroll-driven animations on the list viewport).
+ * Ported from BotAlejandro/spicetify-dynamic-theme@7426028. */
+@property --library-edge-start {
+    syntax: "<length>";
+    inherits: false;
+    initial-value: 0px;
+}
+
+@property --library-edge-end {
+    syntax: "<length>";
+    inherits: false;
+    initial-value: 0px;
+}
+
+@keyframes library-edge-start {
+    from {
+        --library-edge-start: 0px;
+    }
+    to {
+        --library-edge-start: var(--library-edge-fade);
+    }
+}
+
+@keyframes library-edge-end {
+    from {
+        --library-edge-end: var(--library-edge-fade);
+    }
+    to {
+        --library-edge-end: 0px;
+    }
+}
+
+#Desktop_LeftSidebar_Id div:has(> header) {
+    box-shadow: none;
+}
+
+#Desktop_LeftSidebar_Id [data-overlayscrollbars-viewport] {
+    --library-edge-fade: 32px; /* how far the list fades out at an end with more to scroll */
+    mask-image: linear-gradient(transparent, #000 var(--library-edge-start), #000 calc(100% - var(--library-edge-end)), transparent);
+    animation:
+        library-edge-start linear both,
+        library-edge-end linear both;
+    animation-timeline: scroll(self), scroll(self);
+    animation-range:
+        0 var(--library-edge-fade),
+        calc(100% - var(--library-edge-fade)) 100%;
+}
+
 /* context menu */
 .main-contextMenu-menu {
     border: 1px solid var(--spice-tab-active);
@@ -759,6 +811,62 @@ header[data-testid="topbar"] [data-seamless-gradient]:not(button):not([role="but
 
 [data-canvas-surface] video {
     animation: dynamic-canvas-fade-in 0.6s ease-out both;
+}
+
+/* Now playing header: see-through while nothing is under it, solid over the
+ * first 32px of scrolling. The header sits beside the scroll area, not in it,
+ * so named timelines drive a fading ::before carrying the frosted look.
+ * Spotify paints it solid from the start, a frosted/grey box at the top of
+ * the panel with nothing behind it (DJ mode and songs without a canvas; on
+ * 1.3.13 the box pokes out above the artist image as a grey rectangle).
+ * Ported from BotAlejandro/spicetify-dynamic-theme@9773958 (+@40d6734). */
+[data-npv-root] {
+    timeline-scope: --npv-scroll, --npv-content;
+}
+
+[data-npv-root] [data-overlayscrollbars-viewport] {
+    scroll-timeline: --npv-scroll block;
+}
+
+[data-npv-root] > div:first-child {
+    background: none !important;
+    backdrop-filter: none; /* the blur goes on the fading ::before, so content under the header stays sharp until it fades in */
+    -webkit-backdrop-filter: none;
+}
+
+[data-npv-root] > div:first-child::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    opacity: 0; /* stays clear when the panel doesn't scroll */
+    background: rgba(var(--spice-rgb-shadow), 0.5);
+    backdrop-filter: blur(20px) saturate(1.4);
+    -webkit-backdrop-filter: blur(20px) saturate(1.4);
+    animation: npv-header-in linear both;
+    animation-timeline: --npv-scroll;
+    animation-range: 0 32px;
+}
+
+@keyframes npv-header-in {
+    from {
+        opacity: 0;
+    }
+    to {
+        opacity: 1;
+    }
+}
+
+/* over a canvas video it stays see-through while only the video is under it,
+ * solid by the time the content after the video (title, cards) reaches it */
+[data-npv-root] div:has(> div > [data-canvas-surface]) + div {
+    view-timeline: --npv-content block;
+    view-timeline-inset: 64px 0; /* Spotify's now playing header height */
+}
+
+[data-npv-root]:has([data-canvas-surface]) > div:first-child::before {
+    animation-timeline: --npv-content;
+    animation-range: exit-crossing -32px exit-crossing 0%;
 }
 
 /* Hide Spotify home header */
