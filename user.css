@@ -870,7 +870,14 @@ html[data-theme="light"] [data-npv-root] > div:first-child::before {
  * triangles in the panel's rounded corners over the cover bleed.
  * Soften it to a faint halo; dark mode keeps Spotify's edge. */
 html[data-theme="light"] [data-npv-root]::after {
-    box-shadow: rgba(var(--spice-rgb-shadow), 0.15) 0 0 0 8px !important;
+    box-shadow: rgba(var(--spice-rgb-shadow), 0.08) 0 0 0 8px !important;
+}
+
+/* light mode: Spotify's header drop shadow (0 6px 10px at 0.6 alpha)
+ * paints a dark horizontal band under the frost bar — the same heavy
+ * shadow the library fade removed on the left. Drop it here. */
+html[data-theme="light"] [data-npv-root] > div:first-child {
+    box-shadow: none !important;
 }
 
 @keyframes npv-header-in {
