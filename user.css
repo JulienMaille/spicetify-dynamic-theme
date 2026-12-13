@@ -908,8 +908,19 @@ html[data-theme="light"] [data-npv-root]:has([data-canvas-surface]) > div:first-
     animation-range: exit-crossing -32px exit-crossing 0%;
 }
 
+/* the header title sets its own --text-base (Encore dark context over
+ * canvas), so the ancestor var alone leaves it white on the light
+ * frost when scrolled — color the text elements directly */
+html[data-theme="light"] [data-npv-root]:has([data-canvas-surface]) > div:first-child [data-encore-id="text"] {
+    color: var(--npv-header-text);
+}
+
 html[data-theme="light"] [data-npv-root]:has([data-canvas-surface]) .main-nowPlayingView-canvasContainer button {
     --text-base: #fff;
+}
+
+html[data-theme="light"] [data-npv-root]:has([data-canvas-surface]) .main-nowPlayingView-canvasContainer button [data-encore-id="text"] {
+    color: #fff;
 }
 
 html[data-theme="light"] [data-npv-root]:has([data-canvas-surface]) .main-trackInfo-overlay {
