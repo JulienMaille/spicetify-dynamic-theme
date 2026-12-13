@@ -283,7 +283,7 @@ function lightenDarkenColor(h, p) {
 }
 
 function rgbToHsl([r, g, b]) {
-    (r /= 255), (g /= 255), (b /= 255);
+    ((r /= 255), (g /= 255), (b /= 255));
     var max = Math.max(r, g, b),
         min = Math.min(r, g, b);
     var h,
@@ -649,7 +649,8 @@ function updateColors(textColHex) {
     if (textColHex === _appliedColorHex && isLightBg === _appliedLightBg) return;
     _appliedColorHex = textColHex;
     _appliedLightBg = isLightBg;
-    if (isLightBg) textColHex = lightenDarkenColor(textColHex, -15); // vibrant color is always too bright for white bg mode
+    if (isLightBg)
+        textColHex = lightenDarkenColor(textColHex, -15); // vibrant color is always too bright for white bg mode
     else textColHex = setLightness(textColHex, 0.45);
 
     let darkColHex = lightenDarkenColor(textColHex, isLightBg ? 12 : -20);
@@ -716,7 +717,10 @@ function formatAlbumDate(albumInfo) {
     if (isNaN(album_date)) throw new Error("Invalid album date");
     const recent_date = new Date();
     recent_date.setMonth(recent_date.getMonth() - 6);
-    return album_date.toLocaleString("default", album_date > recent_date ? { year: "numeric", month: "short" } : { year: "numeric" });
+    // Spotify gives the release date as midnight UTC, so read it in UTC. In local time west of
+    // Greenwich a January 1st release (or a year-only date) showed the year before.
+    const date_parts = album_date > recent_date ? { year: "numeric", month: "short" } : { year: "numeric" };
+    return album_date.toLocaleString("default", { ...date_parts, timeZone: "UTC" });
 }
 function albumLineHtml(albumUri, albumTitle, dateText) {
     return `

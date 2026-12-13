@@ -233,9 +233,13 @@ body::before {
 #Desktop_LeftSidebar_Id [data-overlayscrollbars-viewport] {
     --library-edge-fade: 32px; /* how far the list fades out at an end with more to scroll */
     mask-image: linear-gradient(transparent, #000 var(--library-edge-start), #000 calc(100% - var(--library-edge-end)), transparent);
-    animation: library-edge-start linear both, library-edge-end linear both;
+    animation:
+        library-edge-start linear both,
+        library-edge-end linear both;
     animation-timeline: scroll(self), scroll(self);
-    animation-range: 0 var(--library-edge-fade), calc(100% - var(--library-edge-fade)) 100%;
+    animation-range:
+        0 var(--library-edge-fade),
+        calc(100% - var(--library-edge-fade)) 100%;
 }
 
 /* context menu */
