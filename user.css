@@ -970,9 +970,7 @@ section[data-testid="home-promo-card"],
 .main-home-heroCard,
 .main-home-promoCard,
 .main-home-heroContainer,
-.main-home-bannerContainer,
-/* live home hero box 1.3.4 (opaque rgb 83,83,83, verified via CDP) */
-._ddPhxHdxmpT13IbjTmr {
+.main-home-bannerContainer {
     background: transparent !important;
     background-color: transparent !important;
     background-image: none !important;
@@ -1225,7 +1223,6 @@ html[data-theme="light"] button[class*="chip"],
 html[data-theme="light"] button[class*="Chip"],
 html[data-theme="light"] button[class*="legacy-chip"],
 html[data-theme="light"] [class*="legacy-chip"],
-html[data-theme="light"] .e-10860-legacy-chip,
 html[data-theme="light"] [class*="ChipInnerComponent"],
 html[data-theme="light"] [class*="filterChips"] button {
     --background-base: initial !important;
