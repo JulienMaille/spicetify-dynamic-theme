@@ -840,12 +840,19 @@ header[data-testid="topbar"] [data-seamless-gradient]:not(button):not([role="but
     inset: 0;
     z-index: -1;
     opacity: 0; /* stays clear when the panel doesn't scroll */
+    border-radius: 8px 8px 0 0; /* panel top corners are rounded (overlay wrapper); square corners poke out as white pixels */
     background: rgba(var(--spice-rgb-shadow), 0.5);
     backdrop-filter: blur(20px) saturate(1.4);
     -webkit-backdrop-filter: blur(20px) saturate(1.4);
     animation: npv-header-in linear both;
     animation-timeline: --npv-scroll;
     animation-range: 0 32px;
+}
+
+/* light mode: shadow at 0.5 is a solid grey slab over the artist photo;
+ * use the same light frost as the sticky tracklist header above instead */
+html[data-theme="light"] [data-npv-root] > div:first-child::before {
+    background: rgba(var(--spice-rgb-main), 0.7);
 }
 
 @keyframes npv-header-in {
