@@ -55,6 +55,52 @@ img[src*="equaliser-animated-green"], /* home shortcuts and other spots with no 
     filter: var(--colormatrix);
 }
 
+/* Spicetify's player bar buttons (extension buttons borrowing Spotify's toggle
+ * styling): Spotify 1.3.13 renamed the class Spicetify uses for them, so they
+ * rendered as the browser's grey default button. Restyle them with Spotify's
+ * own toggle-button variables, as the toggle buttons beside them do.
+ * Ported from BotAlejandro/spicetify-dynamic-theme@306c9e6. */
+.main-genericButton-button {
+    appearance: none;
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    width: 32px;
+    height: 32px;
+    padding: 0;
+    border: none;
+    background-color: transparent;
+    color: var(--toggle-button-color, rgba(var(--spice-rgb-text), 0.7));
+    cursor: pointer;
+}
+
+.main-genericButton-button:is(:hover, :focus-visible) {
+    color: var(--toggle-button-hover-color, var(--spice-text));
+}
+
+.main-genericButton-buttonActive {
+    color: var(--toggle-button-active-color, var(--spice-button));
+}
+
+.main-genericButton-buttonActive:is(:hover, :focus-visible) {
+    color: var(--toggle-button-active-hover-color, var(--spice-button-active));
+}
+
+/* Spotify's dot under an active toggle */
+.main-genericButton-buttonActiveDot::after {
+    content: "";
+    position: absolute;
+    bottom: 0;
+    left: 50%;
+    translate: -50%;
+    width: 4px;
+    height: 4px;
+    border-radius: 50%;
+    background-color: var(--toggle-button-indicator-color, var(--spice-button));
+}
+
 .encore-dark-theme,
 .encore-dark-theme .encore-base-set {
     --background-base: transparent;
@@ -258,6 +304,35 @@ html[data-theme="light"] #SpicyLyricsNPVCard {
 /* highlight current playing song */
 .main-trackList-active {
     background-color: rgba(var(--spice-rgb-selected-row), 0.2) !important;
+}
+
+/* Track numbers: Spotify keeps the number column at 16px, so 4-digit numbers
+ * spilled out of the row. Size it to the playlist's longest number
+ * (aria-rowcount is tracks + the header), a ch per digit, and center the
+ * numbers and "#" in it like the hover play button, so short numbers don't
+ * sit lopsided in a wide column.
+ * Ported from BotAlejandro/spicetify-dynamic-theme@4fc31b0. */
+[role="grid"][aria-rowcount] {
+    --track-count: calc(attr(aria-rowcount type(<number>), 1) - 1);
+    --index-digits: calc(1 + clamp(0, var(--track-count) - 9, 1) + clamp(0, var(--track-count) - 99, 1) + clamp(0, var(--track-count) - 999, 1) + clamp(0, var(--track-count) - 9999, 1));
+    --index-column-width: max(16px, calc(var(--index-digits) * 1ch)); /* Spotify's grid template reads this */
+    --tracklist-index-column-width: var(--index-column-width); /* and the number cell this */
+}
+
+[role="grid"] .main-trackList-rowMarker > [data-encore-id="text"] {
+    inset-inline: 0; /* Spotify pins it 4px off the right edge */
+    width: auto;
+    text-align: center;
+}
+
+[role="columnheader"][aria-colindex="1"] {
+    justify-self: center;
+}
+
+/* the playing song's equaliser takes the number's place, Spotify pins it to the left edge */
+.main-trackList-rowMarker > img {
+    inset: 0;
+    margin: auto;
 }
 
 .main-globalNav-link-icon {
@@ -671,6 +746,19 @@ header[data-testid="topbar"] [data-seamless-gradient]:not(button):not([role="but
 .main-nowPlayingView-coverArtContainer > div:has(.canvasVideoContainerNPV)::before,
 .main-nowPlayingView-coverArtContainer > div:has(.canvasVideoContainerNPV)::after {
     background: linear-gradient(180deg, rgba(var(--spice-rgb-main), 63%), rgba(var(--spice-rgb-main), 53%) 30%, rgba(var(--spice-rgb-main), 53%) 70%, var(--spice-main) 95%);
+}
+
+/* Spotify drops the canvas video on every song change and adds the new one a
+ * moment later, so it popped in at full strength; fade it in instead.
+ * Ported from BotAlejandro/spicetify-dynamic-theme@dbada39. */
+@keyframes dynamic-canvas-fade-in {
+    from {
+        opacity: 0;
+    }
+}
+
+[data-canvas-surface] video {
+    animation: dynamic-canvas-fade-in 0.6s ease-out both;
 }
 
 /* Hide Spotify home header */
