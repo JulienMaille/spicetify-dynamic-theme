@@ -938,6 +938,15 @@ html[data-theme="light"] .main-topBar-container:has(.marketplace-tabBar) > div[s
     -webkit-backdrop-filter: none !important;
 }
 
+/* scrolled state: Spotify's topbar overlay paints rgba(0,0,0,0.6)
+ * over the whole strip — a dark band behind the marketplace tabs.
+ * Drop it here; the solid backdrop above keeps the strip light. */
+html[data-theme="light"] .main-topBar-container:has(.marketplace-tabBar) .main-topBar-overlay {
+    background-color: transparent !important;
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+}
+
 html[data-theme="light"] section.contentSpacing:has(.marketplace-header) {
     background-color: var(--spice-main) !important;
 }
