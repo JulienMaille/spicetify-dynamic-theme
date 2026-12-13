@@ -920,6 +920,28 @@ html[data-theme="light"] [data-npv-root]:has([data-canvas-surface]) .main-trackI
     --spice-subtext: rgba(255, 255, 255, 0.72);
 }
 
+/* Marketplace in light mode: its tab bar (injected into the Spotify
+ * topbar) and filter chips sit on transparent backgrounds over the
+ * kawarp canvas — a dark cover shows through as a grey band with
+ * dark text unreadable on it. Give the marketplace topbar and page
+ * the solid light page color its own sticky header already uses. */
+html[data-theme="light"] .main-topBar-container:has(.marketplace-tabBar) {
+    background-color: var(--spice-main) !important;
+}
+
+/* the topbar backdrop layer itself (origin's frost rule paints it
+ * translucent white, which over a dark cover reads as a grey band
+ * behind the marketplace tabs) — solid page color here instead */
+html[data-theme="light"] .main-topBar-container:has(.marketplace-tabBar) > div[style*="--background-base"] {
+    background-color: var(--spice-main) !important;
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+}
+
+html[data-theme="light"] section.contentSpacing:has(.marketplace-header) {
+    background-color: var(--spice-main) !important;
+}
+
 /* light mode: Spotify's header drop shadow (0 6px 10px at 0.6 alpha)
  * paints a dark horizontal band under the frost bar — the same heavy
  * shadow the library fade removed on the left. Drop it here. */
