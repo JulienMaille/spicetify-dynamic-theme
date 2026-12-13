@@ -873,6 +873,53 @@ html[data-theme="light"] [data-npv-root]::after {
     box-shadow: rgba(var(--spice-rgb-shadow), 0.08) 0 0 0 8px !important;
 }
 
+/* light mode over a canvas video: Spotify's dark scrims cover the canvas,
+ * but theme text is dark — header and track title over the video become
+ * unreadable. Force the dark-mode (light) text colors there. The header
+ * transitions back to dark text on the same scroll timeline that fades
+ * the frost bar in, so it stays readable on the light frost too. */
+@property --npv-header-text {
+    syntax: "<color>";
+    inherits: true;
+    initial-value: #fff;
+}
+
+@keyframes npv-header-text-in {
+    from {
+        color: #fff;
+        --npv-header-text: #fff;
+    }
+    to {
+        color: var(--spice-text);
+        --npv-header-text: var(--spice-text);
+    }
+}
+
+html[data-theme="light"] [data-npv-root]:has([data-canvas-surface]) > div:first-child {
+    --text-base: var(--npv-header-text);
+    --text-subdued: color-mix(in srgb, var(--npv-header-text) 72%, transparent);
+    animation: npv-header-text-in linear both;
+    animation-timeline: --npv-scroll;
+    animation-range: 0 32px;
+}
+
+html[data-theme="light"] [data-npv-root]:has([data-canvas-surface]) > div:first-child {
+    animation-timeline: --npv-content;
+    animation-range: exit-crossing -32px exit-crossing 0%;
+}
+
+html[data-theme="light"] [data-npv-root]:has([data-canvas-surface]) .main-nowPlayingView-canvasContainer button {
+    --text-base: #fff;
+}
+
+html[data-theme="light"] [data-npv-root]:has([data-canvas-surface]) .main-trackInfo-overlay {
+    color: #fff;
+    --text-base: #fff;
+    --text-subdued: rgba(255, 255, 255, 0.72);
+    --spice-text: #fff;
+    --spice-subtext: rgba(255, 255, 255, 0.72);
+}
+
 /* light mode: Spotify's header drop shadow (0 6px 10px at 0.6 alpha)
  * paints a dark horizontal band under the frost bar — the same heavy
  * shadow the library fade removed on the left. Drop it here. */
