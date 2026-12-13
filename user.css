@@ -865,6 +865,14 @@ html[data-theme="light"] [data-npv-root] > div:first-child::before {
     background: rgba(var(--spice-rgb-main), 0.7);
 }
 
+/* light mode: the panel ::after ring shadow is pure white
+ * (--spice-rgb-shadow is white in light schemes), painting white
+ * triangles in the panel's rounded corners over the cover bleed.
+ * Soften it to a faint halo; dark mode keeps Spotify's edge. */
+html[data-theme="light"] [data-npv-root]::after {
+    box-shadow: rgba(var(--spice-rgb-shadow), 0.15) 0 0 0 8px !important;
+}
+
 @keyframes npv-header-in {
     from {
         opacity: 0;
