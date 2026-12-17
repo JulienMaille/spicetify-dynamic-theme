@@ -75,73 +75,12 @@ if ($PSVersionTable.PSVersion.Major -gt $PSMinVersion) {
   Copy-Item Vibrant.min.js ..\..\Extensions
   spicetify config extensions dribbblish-dynamic.js- extensions dribbblish.js-
   spicetify config extensions default-dynamic.js extensions Vibrant.min.js
-  spicetify config current_theme DefaultDynamic
+  spicetify config current_theme DefaultDynamic color_scheme Dark-Base
   spicetify config inject_css 1 replace_colors 1
   Write-Done
 
-  # Add patch
-  Write-Part "PATCHING       "; Write-Emphasized "$spicePath\config-xpui.ini";
-  $configFile = Get-Content "$spicePath\config-xpui.ini"
-  $modified = $false
-
-  # Determine the correct patch target file
-  # xpui.js exists on older Spotify (<1.2.64), xpui-modules.js/xpui-snapshot.js on newer
-  $patchTarget = "xpui.js"
-  $spotCfg = Get-Content "$spicePath\config-xpui.ini" -Raw
-  if ($spotCfg -match "(?m)^spotify_path\s*=\s*(.+?)$") {
-    $xpuiDir = "$($Matches[1].Trim())\Apps\xpui"
-    if (Test-Path "$xpuiDir\xpui-modules.js") {
-      $patchTarget = "xpui-modules.js"
-    } elseif (Test-Path "$xpuiDir\xpui-snapshot.js") {
-      $patchTarget = "xpui-snapshot.js"
-    }
-  }
-
-  # Remove stale patches for other target files
-  $staleTargets = @("xpui.js", "xpui-snapshot.js", "xpui-modules.js") | Where-Object { $_ -ne $patchTarget }
-  foreach ($stale in $staleTargets) {
-    $staleFind = $configFile -match "${stale}_find_8008"
-    if ($staleFind) {
-      $configFile = $configFile -replace [regex]::escape($staleFind), ""
-      $modified = $true
-    }
-    $staleRepl = $configFile -match "${stale}_repl_8008"
-    if ($staleRepl) {
-      $configFile = $configFile -replace [regex]::escape($staleRepl), ""
-      $modified = $true
-    }
-  }
-
-  # Add new patch if missing
-  $findKey = "${patchTarget}_find_8008"
-  if (-not ($configFile -match $findKey)) {
-    $rep = @"
-[Patch]
-${patchTarget}_find_8008=,(\w+=)32,
-${patchTarget}_repl_8008=,`${1}28,
-"@
-    # In case missing Patch section
-    if (-not ($configFile -match "\[Patch\]")) {
-      $configFile += "`n[Patch]`n"
-    }
-    $configFile = $configFile -replace "\[Patch\]",$rep
-    $modified = $true
-  }
-
-  if ($modified) {
-    Set-Content "$spicePath\config-xpui.ini" $configFile
-  }
-  Write-Done
-
-  Write-Part "APPLYING     ";
-  $backupVer = $configFile -match "^version"
-  if ($backupVer -and $backupVer -match "version\s*=\s*(.+)") {
-    Write-Emphasized "apply";
-    spicetify apply
-  } else {
-    Write-Emphasized "restore backup apply";
-    spicetify restore backup apply
-  }
+  Write-Part "APPLYING     "; Write-Emphasized "apply";
+  spicetify apply
   Write-Done
 }
 else {
