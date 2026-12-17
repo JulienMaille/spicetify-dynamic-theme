@@ -38,7 +38,7 @@ if ($PSVersionTable.PSVersion.Major -gt $PSMinVersion) {
 
   # Download latest code from main branch.
   $zip_file = "${sp_dir}\main.zip"
-  $download_uri = "https://github.com/JulienMaille/spicetify-dynamic-theme/archive/refs/heads/main.zip"
+  $download_uri = "https://github.com/STRXDEV-hub/spicetify-dynamic-theme/archive/refs/heads/main.zip"
   Write-Part "DOWNLOADING    "; Write-Emphasized $download_uri;
   Invoke-WebRequest -Uri $download_uri -UseBasicParsing -OutFile $zip_file
   Write-Done

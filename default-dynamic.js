@@ -1,4 +1,4 @@
-let current = "5.9.4";
+let current = "6.0.0";
 const colorCache = new Map();
 const HEX_RE = /^#[0-9a-f]{6}$/i;
 const EXTRACTOR_KEYS = ["VIBRANT", "VIBRANT_NON_ALARMING", "PROMINENT", "LIGHT_VIBRANT", "DESATURATED", "DARK_VIBRANT"];
@@ -105,15 +105,48 @@ function getCoverUrls() {
 /* Inline the cover as a data: URL so it always paints as a CSS background.
  * Remote https:// URLs intermittently fail to paint from user.css in some
  * Spotify builds even though <img> loads them fine (CDP-verified). The 96px
- * thumb keeps the data URL small; cached per track URI. */
+ * thumb keeps the data URL small; cached per track URI.
+ *
+ * One decode feeds BOTH layers: Kawarp blurs every source down to a 128x128
+ * target before it ever reaches the screen (blurSourceInto), so the 96px thumb
+ * is all the warp needs — the canvas used to re-download the full cover on
+ * every track change for pixels it immediately threw away. */
 const bgDataCache = new Map();
+let _bgCanvas = null;
+let _bgCtx = null;
+let _lastImageVar = null;
+function setImageVar(value) {
+    if (value === _lastImageVar) return;
+    _lastImageVar = value;
+    try {
+        document.documentElement.style.setProperty("--image_url", value);
+    } catch (e) {}
+}
+function getCoverCanvas() {
+    if (!_bgCanvas) {
+        _bgCanvas = document.createElement("canvas");
+        _bgCanvas.width = 96;
+        _bgCanvas.height = 96;
+        _bgCtx = _bgCanvas.getContext("2d");
+    }
+    return _bgCtx;
+}
+function feedKawarpDataUrl(du) {
+    try {
+        if (window.__dynamicBgShowCoverData) window.__dynamicBgShowCoverData(du);
+        else if (window.__dynamicBgSetCover) window.__dynamicBgSetCover(du);
+    } catch (e) {}
+}
 function coverToDataURL(httpUrl, trackUri) {
     try {
         if (!httpUrl || !/^https?:/i.test(httpUrl)) return;
         const key = trackUri || httpUrl;
         if (bgDataCache.has(key)) {
             const hit = bgDataCache.get(key);
-            if (hit) document.documentElement.style.setProperty("--image_url", `url("${hit}")`);
+            if (hit) {
+                setImageVar(`url("${hit}")`);
+                feedKawarpDataUrl(hit);
+            }
             return;
         }
         if (bgDataCache.size >= 20) bgDataCache.delete(bgDataCache.keys().next().value);
@@ -123,10 +156,7 @@ function coverToDataURL(httpUrl, trackUri) {
         img.onload = function () {
             try {
                 const S = 96;
-                const cv = document.createElement("canvas");
-                cv.width = S;
-                cv.height = S;
-                const cx = cv.getContext("2d");
+                const cx = getCoverCanvas();
                 if (!cx) return;
                 const iw = img.naturalWidth || S,
                     ih = img.naturalHeight || S;
@@ -134,11 +164,14 @@ function coverToDataURL(httpUrl, trackUri) {
                 const dw = iw * sc,
                     dh = ih * sc;
                 cx.drawImage(img, (S - dw) / 2, (S - dh) / 2, dw, dh);
-                const du = cv.toDataURL("image/jpeg", 0.82);
+                const du = _bgCanvas.toDataURL("image/jpeg", 0.82);
                 bgDataCache.set(key, du);
                 // Only apply if this track is still current.
                 const now = getCoverUrls();
-                if ((now.uri || now.urls[0]) === key || toHttpCover(now.urls[0]) === httpUrl) document.documentElement.style.setProperty("--image_url", `url("${du}")`);
+                if ((now.uri || now.urls[0]) === key || toHttpCover(now.urls[0]) === httpUrl) {
+                    setImageVar(`url("${du}")`);
+                    feedKawarpDataUrl(du);
+                }
             } catch (e) {
                 try {
                     bgDataCache.delete(key);
@@ -148,6 +181,9 @@ function coverToDataURL(httpUrl, trackUri) {
         img.onerror = function () {
             try {
                 bgDataCache.delete(key);
+                /* CORS load failed: let the warp fetch the remote URL itself
+                 * (its own loader has a plain-Image fallback). */
+                if (window.__dynamicBgSetCover) window.__dynamicBgSetCover(httpUrl);
             } catch (e) {}
         };
         img.src = httpUrl;
@@ -183,7 +219,12 @@ function getAlbumInfo(uri) {
 }
 
 function isLight(hex) {
-    var [r, g, b] = hexToRgb(hex).map(Number);
+    /* Allocation-free: parse once, no array/map round-trip (called on every
+     * track change, toggle and palette pick). */
+    const n = parseInt(hex.replace("#", ""), 16);
+    const r = (n >> 16) & 255,
+        g = (n >> 8) & 255,
+        b = n & 255;
     const brightness = (r * 299 + g * 587 + b * 114) / 1000;
     return brightness > 128;
 }
@@ -242,7 +283,7 @@ function lightenDarkenColor(h, p) {
 }
 
 function rgbToHsl([r, g, b]) {
-    ((r /= 255), (g /= 255), (b /= 255));
+    (r /= 255), (g /= 255), (b /= 255);
     var max = Math.max(r, g, b),
         min = Math.min(r, g, b);
     var h,
@@ -292,7 +333,8 @@ function hslToRgb([h, s, l]) {
 }
 
 function setLightness(hex, lightness) {
-    hsl = rgbToHsl(hexToRgb(hex));
+    /* `hsl` used to be an implicit global (sloppy-mode leak) — keep it local. */
+    const hsl = rgbToHsl(hexToRgb(hex));
     hsl[2] = lightness;
     return rgbToHex(hslToRgb(hsl));
 }
@@ -300,6 +342,15 @@ function setLightness(hex, lightness) {
 let textColor = "#1db954";
 let textColorBg = getComputedStyle(document.documentElement).getPropertyValue("--spice-main");
 let settingsDark = getComputedStyle(document.documentElement).getPropertyValue("--spice-dark") == "#010101";
+
+/* Last applied palette+mode. updateColors() runs on every songchange (plus a
+ * redundant Config-proxy pass after a moon-button toggle); when the resolved
+ * color and mode are unchanged — the common case inside one album — the ~20
+ * CSS-var writes, the SVG colormatrix rebuild and the kawarp tint re-apply are
+ * all pure waste, so bail out before any of it. Declared up here because
+ * toggleDark() below calls updateColors() during module init. */
+let _appliedColorHex = null;
+let _appliedLightBg = null;
 
 /* Theme-write batching: toggleDark() + updateColors() issue ~35 setProperty
  * calls. Queue them and apply once in a single rAF — same final colors, one
@@ -327,12 +378,22 @@ function queueThemeVar(name, value) {
         if ((!batch || batch.size === 0) && !gate) return;
         if (!document.documentElement) return;
         const rootStyle = document.documentElement.style;
-        if (batch) for (const [k, v] of batch) rootStyle.setProperty(k, v);
+        /* Write-dedupe: most track changes inside one album resolve to the
+         * exact same palette, and a toggle re-queues the same 35 vars. Reading
+         * the inline value is allocation-free and never forces layout, so
+         * skipping unchanged vars keeps the style engine from re-resolving
+         * every consumer of --spice-* for nothing. */
+        if (batch)
+            for (const [k, v] of batch) {
+                if (rootStyle.getPropertyValue(k) === v) continue;
+                rootStyle.setProperty(k, v);
+            }
         if (gate) {
             // --is_light var (drives the body::before opacity calc) and the
             // data-theme gate flip together, after the colors, in one frame.
-            rootStyle.setProperty("--is_light", gate === "light" ? 1 : 0);
-            document.documentElement.dataset.theme = gate;
+            const lightValue = gate === "light" ? "1" : "0";
+            if (rootStyle.getPropertyValue("--is_light") !== lightValue) rootStyle.setProperty("--is_light", lightValue);
+            if (document.documentElement.dataset.theme !== gate) document.documentElement.dataset.theme = gate;
         }
     });
 }
@@ -582,11 +643,13 @@ try {
 } catch (e) {}
 
 function updateColors(textColHex) {
-    if (textColHex == undefined) return registerCoverListener();
+    if (textColHex == undefined) return;
 
     let isLightBg = isLight(textColorBg);
-    if (isLightBg)
-        textColHex = lightenDarkenColor(textColHex, -15); // vibrant color is always too bright for white bg mode
+    if (textColHex === _appliedColorHex && isLightBg === _appliedLightBg) return;
+    _appliedColorHex = textColHex;
+    _appliedLightBg = isLightBg;
+    if (isLightBg) textColHex = lightenDarkenColor(textColHex, -15); // vibrant color is always too bright for white bg mode
     else textColHex = setLightness(textColHex, 0.45);
 
     let darkColHex = lightenDarkenColor(textColHex, isLightBg ? 12 : -20);
@@ -628,6 +691,83 @@ function updateColors(textColHex) {
 
 let nearArtistSpanText = "";
 let nearArtistSpan = null;
+
+/* Album metadata only feeds the cosmetic "album • year" line. Cache it per
+ * album (listening through an album used to fire one GraphQL round-trip per
+ * track) and never await it on the colour path. */
+const albumInfoCache = new Map();
+function getAlbumInfoCached(uri) {
+    let pending = albumInfoCache.get(uri);
+    if (!pending) {
+        if (albumInfoCache.size >= 50) {
+            const oldest = albumInfoCache.keys().next().value;
+            if (oldest !== undefined) albumInfoCache.delete(oldest);
+        }
+        pending = getAlbumInfo(uri).catch((err) => {
+            albumInfoCache.delete(uri);
+            throw err;
+        });
+        albumInfoCache.set(uri, pending);
+    }
+    return pending;
+}
+function formatAlbumDate(albumInfo) {
+    let album_date = new Date(albumInfo?.date?.isoString);
+    if (isNaN(album_date)) throw new Error("Invalid album date");
+    const recent_date = new Date();
+    recent_date.setMonth(recent_date.getMonth() - 6);
+    return album_date.toLocaleString("default", album_date > recent_date ? { year: "numeric", month: "short" } : { year: "numeric" });
+}
+function albumLineHtml(albumUri, albumTitle, dateText) {
+    return `
+            <span>
+                <span draggable="true">
+                    <a draggable="false" dir="auto" href="${albumUri}">${albumTitle}</a>
+                </span>
+            </span>
+            <span> • ${dateText}</span>
+        `;
+}
+
+/* Year line rendered for the current track — async album dates resolve after
+ * the user may have skipped on, so every write is guarded. */
+let _yearLineTrackUri = null;
+function renderYearLine(html, trackUri) {
+    if (trackUri !== _yearLineTrackUri) return;
+    try {
+        const existing = document.getElementById("main-trackInfo-year");
+        if (existing) {
+            existing.innerHTML = html;
+            nearArtistSpan = existing;
+            /* Reparent if misplaced: the host is a flex ROW, so a year line
+             * appended to the host renders BESIDE the track. Move it into
+             * the title/artist text column so it stacks underneath. */
+            try {
+                const scope = existing.closest('[data-testid="now-playing-widget"], [data-testid="now-playing-widget-v2-byline"]') || existing.parentElement;
+                if (scope) {
+                    const col = findTrackTextColumn(scope);
+                    if (col && col !== existing.parentElement) col.append(existing);
+                }
+            } catch (_e) {}
+            return;
+        }
+        waitForAny(YEAR_LINE_HOSTS, (host) => {
+            if (trackUri !== _yearLineTrackUri) return;
+            nearArtistSpan = document.createElement("div");
+            nearArtistSpan.id = "main-trackInfo-year";
+            nearArtistSpan.classList.add("main-trackInfo-release", "standalone-ellipsis-one-line", "main-type-finale");
+            nearArtistSpan.innerHTML = html;
+            try {
+                findTrackTextColumn(host).append(nearArtistSpan);
+            } catch (_e) {
+                host.append(nearArtistSpan);
+            }
+        });
+    } catch (err) {
+        console.error(err);
+    }
+}
+
 async function songchange(event, retries = 0) {
     const dataItem = event?.data?.item ?? getPlaybackItem();
     const meta = dataItem?.metadata;
@@ -644,7 +784,7 @@ async function songchange(event, retries = 0) {
 
     const album_uri = meta.album_uri;
     const trackUri = dataItem.uri ?? meta.album_uri;
-    const FALLBACK_IMAGE = "https://cdn.jsdelivr.net/gh/JulienMaille/spicetify-dynamic-theme@main/images/tracklist-row-song-fallback.svg";
+    const FALLBACK_IMAGE = "https://cdn.jsdelivr.net/gh/STRXDEV-hub/spicetify-dynamic-theme@main/images/tracklist-row-song-fallback.svg";
     let bgImageRaw = meta.image_xlarge_url || meta.image_large_url || meta.image_url;
     let bgImage = toHttpCover(bgImageRaw);
     if (!bgImage) {
@@ -654,48 +794,59 @@ async function songchange(event, retries = 0) {
     }
 
     /* Background first: set --image_url before any DOM-dependent work so the
-     * fullscreen body::before layer can never be blocked by a missing node.
-     * Remote cover URLs do not always paint as CSS backgrounds in Spotify's
-     * build (verified: gradient paints, https:// image does not), so convert
-     * to an inline data: URL via an anonymous-CORS canvas (i.scdn.co sends
-     * ACAO:*, keeping the canvas clean). Falls back to the remote URL. */
-    document.documentElement.style.setProperty("--image_url", `url("${bgImage}")`);
+     * fullscreen layer can never be blocked by a missing node. Remote cover
+     * URLs do not always paint as CSS backgrounds in Spotify's build
+     * (verified: gradient paints, https:// image does not), so
+     * coverToDataURL() converts it to an inline data: URL via an
+     * anonymous-CORS canvas and feeds the same decode to the warp canvas. */
+    setImageVar(`url("${bgImage}")`);
+    _yearLineTrackUri = trackUri;
     try {
         coverToDataURL(bgImage, trackUri);
     } catch (e) {}
 
-    /* Feed the warp canvas the raw HTTP cover (not the 96px data URL): it
-     * draws at 240px with its own slice warp, so it needs full-resolution
-     * pixels. --image_url above keeps the CSS backfill path in sync. */
-    try {
-        if (window.__dynamicBgSetCover) window.__dynamicBgSetCover(bgImage);
-    } catch (e) {}
+    if (dataItem.provider == "ad") {
+        // ad
+        nearArtistSpanText = "Advertisement";
+        setImageVar(`url("${FALLBACK_IMAGE}")`);
+        try {
+            if (window.__dynamicBgSetCover) window.__dynamicBgSetCover(FALLBACK_IMAGE);
+        } catch (e) {}
+        textColor = "#1db954";
+        updateColors(textColor);
+        return;
+    }
+
+    /* Colour extraction starts FIRST and is not awaited. It used to sit after
+     * `await getAlbumInfo(...)` — the highlight only recoloured once the album
+     * GraphQL round-trip (100-1000ms+, per track) came back. The palette path
+     * (spclient colorExtractor / cache / GraphQL) is independent of it. */
+    pickCoverColor(bgImage, trackUri, album_uri);
 
     if (album_uri && !album_uri.includes("spotify:show")) {
-        try {
-            const albumInfo = await getAlbumInfo(album_uri);
-            let album_date = new Date(albumInfo?.date?.isoString);
-            if (isNaN(album_date)) throw new Error("Invalid album date");
-            let recent_date = new Date();
-            recent_date.setMonth(recent_date.getMonth() - 6);
-            album_date = album_date.toLocaleString("default", album_date > recent_date ? { year: "numeric", month: "short" } : { year: "numeric" });
-            nearArtistSpanText = `
-            <span>
-                <span draggable="true">
-                    <a draggable="false" dir="auto" href="${album_uri}">${meta.album_title}</a>
-                </span>
-            </span>
-            <span> • ${album_date}</span>
-        `;
-        } catch (err) {
-            console.error(err);
-            nearArtistSpanText = `
-            <span>
-                <span draggable="true">
-                    <a draggable="false" dir="auto" href="${album_uri}">${meta.album_title}</a>
-                </span>
-            </span>
-        `;
+        const cached = albumInfoCache.get(album_uri);
+        if (cached) {
+            cached
+                .then((info) => {
+                    let dateText = "";
+                    try {
+                        dateText = formatAlbumDate(info);
+                    } catch (e) {}
+                    renderYearLine(albumLineHtml(album_uri, meta.album_title, dateText), trackUri);
+                })
+                .catch(() => renderYearLine(albumLineHtml(album_uri, meta.album_title), trackUri));
+        } else {
+            // Paint the album line immediately; patch the date when it lands.
+            renderYearLine(albumLineHtml(album_uri, meta.album_title), trackUri);
+            getAlbumInfoCached(album_uri)
+                .then((info) => {
+                    let dateText = "";
+                    try {
+                        dateText = formatAlbumDate(info);
+                    } catch (e) {}
+                    renderYearLine(albumLineHtml(album_uri, meta.album_title, dateText), trackUri);
+                })
+                .catch(() => {});
         }
     } else if (dataItem.type === "episode") {
         // podcast
@@ -704,7 +855,6 @@ async function songchange(event, retries = 0) {
 
         let podcast_date = new Date(added_at);
         podcast_date = podcast_date.toLocaleString("default", { year: "numeric", month: "short" });
-        bgImage = toHttpCover(bgImageRaw) || FALLBACK_IMAGE;
         nearArtistSpanText = `
             <span>
                 <span draggable="true">
@@ -713,59 +863,15 @@ async function songchange(event, retries = 0) {
             </span>
             <span> • ${podcast_date}</span>
         `;
+        renderYearLine(nearArtistSpanText, trackUri);
     } else if (dataItem.isLocal) {
         // local file
         nearArtistSpanText = meta.album_title;
-    } else if (dataItem.provider == "ad") {
-        // ad
-        nearArtistSpanText = "Advertisement";
-        document.documentElement.style.setProperty("--image_url", `url("${FALLBACK_IMAGE}")`);
-        try {
-            if (window.__dynamicBgSetCover) window.__dynamicBgSetCover(FALLBACK_IMAGE);
-        } catch (e) {}
-        textColor = "#1db954";
-        updateColors(textColor);
-        return;
+        renderYearLine(nearArtistSpanText, trackUri);
     } else {
         // When clicking a song from the homepage, songChange is fired with half empty metadata
         if (retries < 5) setTimeout(() => songchange(event, retries + 1), 200);
     }
-
-    /* Album/artist + year line: purely cosmetic, must never gate or break the
-     * background/colour work above and below. .main-trackInfo-container is gone
-     * in Spotify 1.3.x, so wait for a host that actually exists. */
-    try {
-        if (document.getElementById("main-trackInfo-year")) {
-            const yearLine = document.getElementById("main-trackInfo-year");
-            yearLine.innerHTML = nearArtistSpanText;
-            nearArtistSpan = yearLine;
-            /* Reparent if misplaced: the host is a flex ROW, so a year line
-             * appended to the host renders BESIDE the track. Move it into
-             * the title/artist text column so it stacks underneath. */
-            try {
-                const scope = yearLine.closest('[data-testid="now-playing-widget"], [data-testid="now-playing-widget-v2-byline"]') || yearLine.parentElement;
-                if (scope) {
-                    const col = findTrackTextColumn(scope);
-                    if (col && col !== yearLine.parentElement) col.append(yearLine);
-                }
-            } catch (_e) {}
-        } else {
-            waitForAny(YEAR_LINE_HOSTS, (host) => {
-                nearArtistSpan = document.createElement("div");
-                nearArtistSpan.id = "main-trackInfo-year";
-                nearArtistSpan.classList.add("main-trackInfo-release", "standalone-ellipsis-one-line", "main-type-finale");
-                nearArtistSpan.innerHTML = nearArtistSpanText;
-                try {
-                    findTrackTextColumn(host).append(nearArtistSpan);
-                } catch (_e) {
-                    host.append(nearArtistSpan);
-                }
-            });
-        }
-    } catch (err) {
-        console.error(err);
-    }
-    pickCoverColor(bgImage, trackUri, 0, album_uri);
 }
 
 function getVibrant(image) {
@@ -782,7 +888,7 @@ function getVibrant(image) {
     }
 }
 
-async function pickCoverColor(httpCoverUrl, trackUri, retryCount = 0, albumUri) {
+async function pickCoverColor(httpCoverUrl, trackUri, albumUri) {
     if (!httpCoverUrl || !trackUri) {
         const cover = getCoverUrls();
         if (!httpCoverUrl) httpCoverUrl = toHttpCover(cover.urls[0]);
@@ -845,7 +951,10 @@ async function pickCoverColor(httpCoverUrl, trackUri, retryCount = 0, albumUri) 
         console.error(err);
     }
 
-    // Tertiary: Vibrant from cover URL (bounded DOM-img wait, then proceed regardless)
+    /* Tertiary: Vibrant from the cover URL. No DOM-img polling: the CORS
+     * Image below loads independently, and the now-playing <img> is only an
+     * error-path fallback — waiting up to 2.5s for it before even starting
+     * was pure latency on builds without Spicetify.colorExtractor. */
     if (typeof Vibrant === "undefined") {
         if (!isValidHex(textColor)) textColor = "#1db954";
         updateColors(textColor);
@@ -859,7 +968,6 @@ async function pickCoverColor(httpCoverUrl, trackUri, retryCount = 0, albumUri) 
     }
 
     const img = document.querySelector(".main-image-image.cover-art-image") || document.querySelector("img.cover-art-image") || document.querySelector(".main-nowPlayingWidget-coverArt img");
-    if ((!img || !img.complete) && retryCount < 10) return setTimeout(() => pickCoverColor(httpCoverUrl, trackUri, retryCount + 1, albumUri), 250);
 
     const _pbItem = getPlaybackItem();
     if (img && _pbItem?.isLocal) {
@@ -918,35 +1026,117 @@ function __kawarpAnimationEnabled() {
         return true;
     }
 }
+/* Render-loop control. The warp is a slow-moving wash, so 30fps is visually
+ * identical to 60fps but halves the per-pixel shader work (4 snoise evals +
+ * dither hash per pixel every frame). We drive renderFrame() ourselves instead
+ * of Kawarp's internal 60fps rAF loop, and stop it entirely while the window
+ * is hidden (minimised / another app in front) — an animated fullscreen WebGL
+ * layer behind an invisible window is pure battery burn. */
+const KAWARP_FRAME_MS = 33;
+let __kawarpRunning = false;
+let __kawarpRafId = null;
+let __kawarpLastFrameAt = 0;
+function __kawarpRaf(cb) {
+    try {
+        if (typeof window !== "undefined" && typeof window.requestAnimationFrame === "function") return window.requestAnimationFrame(cb);
+    } catch (e) {}
+    return setTimeout(() => {
+        try {
+            cb(typeof performance !== "undefined" && performance.now ? performance.now() : Date.now());
+        } catch (e) {}
+    }, 16);
+}
+function __kawarpCaf(id) {
+    try {
+        if (typeof window !== "undefined" && typeof window.cancelAnimationFrame === "function") return window.cancelAnimationFrame(id);
+    } catch (e) {}
+    return clearTimeout(id);
+}
+function __kawarpLoop(now) {
+    if (!__kawarpRunning) return;
+    __kawarpRafId = __kawarpRaf(__kawarpLoop);
+    if (now - __kawarpLastFrameAt < KAWARP_FRAME_MS) return;
+    __kawarpLastFrameAt = now;
+    try {
+        if (__kawarpInstance) __kawarpInstance.renderFrame();
+    } catch (e) {
+        __kawarpStop();
+    }
+}
+function __kawarpStart() {
+    if (__kawarpRunning || !__kawarpInstance) return;
+    if (typeof document !== "undefined" && document.hidden) return;
+    __kawarpRunning = true;
+    __kawarpLastFrameAt = 0;
+    /* Reset the lib's own dt anchor on (re)start: a loop that was paused
+     * while the window was hidden would otherwise integrate the whole hidden
+     * duration into the next frame's dt and make the wash jump. */
+    try {
+        if (typeof __kawarpInstance.lastFrameTime === "number" && typeof performance !== "undefined") __kawarpInstance.lastFrameTime = performance.now();
+    } catch (e) {}
+    __kawarpRafId = __kawarpRaf(__kawarpLoop);
+}
+function __kawarpStop() {
+    if (!__kawarpRunning) return;
+    __kawarpRunning = false;
+    if (__kawarpRafId !== null) {
+        try {
+            __kawarpCaf(__kawarpRafId);
+        } catch (e) {}
+    }
+    __kawarpRafId = null;
+}
 function __kawarpSyncAnimation() {
     try {
         if (!__kawarpInstance) return;
         const enabled = __kawarpAnimationEnabled();
-        if (__kawarpIsAnimated === enabled) return;
-        __kawarpIsAnimated = enabled;
-        __kawarpInstance.transitionDuration = enabled ? KAWARP_TRANSITION_DURATION : 0;
-        if (enabled) __kawarpInstance.start();
-        else {
-            __kawarpInstance.stop();
-            // Keep the current cover visible, but render one static frame.
-            __kawarpInstance.renderFrame(0);
+        if (__kawarpIsAnimated !== enabled) {
+            __kawarpIsAnimated = enabled;
+            __kawarpInstance.transitionDuration = enabled ? KAWARP_TRANSITION_DURATION : 0;
+            if (!enabled) {
+                __kawarpStop();
+                // Keep the current cover visible, but render one static frame.
+                __kawarpInstance.renderFrame(0);
+                return;
+            }
         }
+        if (!enabled || document.hidden) {
+            __kawarpStop();
+            return;
+        }
+        __kawarpStart();
     } catch (e) {}
+}
+try {
+    document.addEventListener("visibilitychange", __kawarpSyncAnimation);
+} catch (e) {}
+function __kawarpAfterLoad(loaded) {
+    if (loaded && typeof loaded.then === "function") {
+        loaded
+            .then(() => {
+                try {
+                    // Covers still update in NoAnimation mode; render the new
+                    // image once with a zero-duration transition, not a loop.
+                    if (!__kawarpAnimationEnabled() && __kawarpInstance) __kawarpInstance.renderFrame(0);
+                } catch (e) {}
+            })
+            .catch(() => {});
+    }
 }
 function __kawarpLoadCover(url) {
     try {
         if (!url || !__kawarpInstance || !__kawarpInstance.loadImage) return;
-        const loaded = __kawarpInstance.loadImage(url);
-        if (loaded && typeof loaded.then === "function") {
-            loaded
-                .then(() => {
-                    try {
-                        // Covers still update in NoAnimation mode; render the new
-                        // image once with a zero-duration transition, not a loop.
-                        if (!__kawarpAnimationEnabled() && __kawarpInstance) __kawarpInstance.renderFrame(0);
-                    } catch (e) {}
-                })
-                .catch(() => {});
+        __kawarpAfterLoad(__kawarpInstance.loadImage(url));
+    } catch (e) {}
+}
+function __kawarpShowCoverData(dataUrl) {
+    try {
+        if (!dataUrl || !__kawarpInstance) return;
+        if (__isRedDominantHex(textColor)) __neutralizeRedWashCanvas();
+        if (typeof __kawarpInstance.loadBase64 === "function") {
+            __kawarpAfterLoad(__kawarpInstance.loadBase64(dataUrl));
+        } else {
+            __kawarpLoadCover(dataUrl);
         }
     } catch (e) {}
 }
@@ -983,14 +1173,36 @@ async function initDynamicBgKawarp() {
                 var w = window.innerWidth || 1280,
                     h = window.innerHeight || 720;
                 var dpr = Math.min(2, window.devicePixelRatio || 1);
-                canvas.width = Math.round((w * dpr) / 2);
-                canvas.height = Math.round((h * dpr) / 2);
+                /* Half-DPR backing store, capped at ~0.55 Mpx. The warp shader
+                 * runs per pixel every frame; past this cap the extra pixels
+                 * are invisible under 8 blur passes but cost GPU time. */
+                var pw = (w * dpr) / 2,
+                    ph = (h * dpr) / 2;
+                var cap = Math.sqrt(550000 / Math.max(1, pw * ph));
+                if (cap < 1) {
+                    pw *= cap;
+                    ph *= cap;
+                }
+                var cw = Math.max(320, Math.round(pw)),
+                    ch = Math.max(180, Math.round(ph));
+                if (canvas.width === cw && canvas.height === ch) return;
+                canvas.width = cw;
+                canvas.height = ch;
                 if (__kawarpInstance && __kawarpInstance.resize) __kawarpInstance.resize();
             } catch (e) {}
         }
         fitKawarpCanvas();
         try {
-            window.addEventListener("resize", fitKawarpCanvas);
+            /* Debounced: a drag-resize fires continuously and every size
+             * change reallocates the warp FBO. */
+            var _fitTimer = null;
+            window.addEventListener("resize", function () {
+                if (_fitTimer) clearTimeout(_fitTimer);
+                _fitTimer = setTimeout(function () {
+                    _fitTimer = null;
+                    fitKawarpCanvas();
+                }, 150);
+            });
         } catch (e) {}
         const mod = await import("https://cdn.jsdelivr.net/npm/@kawarp/core/+esm");
         const tint = __kawarpTint();
@@ -1016,7 +1228,10 @@ async function initDynamicBgKawarp() {
         try {
             var v = getComputedStyle(document.documentElement).getPropertyValue("--image_url") || "";
             var m = v.match(/url\(["']?(.*?)["']?\)/);
-            if (m && m[1]) __kawarpLoadCover(m[1]);
+            if (m && m[1]) {
+                if (m[1].startsWith("data:")) __kawarpShowCoverData(m[1]);
+                else __kawarpLoadCover(m[1]);
+            }
         } catch (e) {}
         __kawarpSyncAnimation();
     } catch (e) {
@@ -1041,38 +1256,79 @@ window.__dynamicBgSetCover = function (url) {
         __kawarpLoadCover(url);
     } catch (e) {}
 };
+window.__dynamicBgShowCoverData = function (dataUrl) {
+    __kawarpShowCoverData(dataUrl);
+};
 
 Spicetify.Player.addEventListener("songchange", songchange);
 songchange();
+
+/* Release check: cached in localStorage for 12h. This used to hit the GitHub
+ * API on every single startup (rate-limited per IP, and it is not needed more
+ * than twice a day). Version compare is numeric so 5.10 > 5.9 works. */
+const UPDATE_CHECK_TTL_MS = 12 * 60 * 60 * 1000;
+const UPDATE_CHECK_KEY = "dynamic-theme:release-check";
+function isNewerVersion(candidate, base) {
+    const a = String(candidate || "")
+        .replace(/^v/i, "")
+        .split(".")
+        .map((n) => parseInt(n, 10) || 0);
+    const b = String(base || "")
+        .replace(/^v/i, "")
+        .split(".")
+        .map((n) => parseInt(n, 10) || 0);
+    for (let i = 0; i < Math.max(a.length, b.length); i++) {
+        const d = (a[i] || 0) - (b[i] || 0);
+        if (d !== 0) return d > 0;
+    }
+    return false;
+}
+function applyReleaseBadge(tag, name) {
+    try {
+        if (!isNewerVersion(tag, current)) return;
+        const button = document.querySelector("#main-topBar-moon-button");
+        if (!button) return;
+        button.classList.remove("main-topBar-buddyFeed");
+        button.classList.add("main-actionButtons-button", "main-noConnection-isNotice");
+        const updateLink = document.createElement("a");
+        updateLink.setAttribute("href", "https://github.com/STRXDEV-hub/spicetify-dynamic-theme/releases/latest");
+        updateLink.innerHTML = `v${tag} available`;
+        button.append(updateLink);
+        if (button._tippy && typeof button._tippy.setProps === "function") {
+            button._tippy.setProps({
+                allowHTML: true,
+                content: `Changes: ${name || ""}`
+            });
+        }
+    } catch (e) {}
+}
+function checkLatestRelease() {
+    let cached = null;
+    try {
+        cached = JSON.parse(localStorage.getItem(UPDATE_CHECK_KEY) || "null");
+    } catch (e) {}
+    if (cached && typeof cached.at === "number" && Date.now() - cached.at < UPDATE_CHECK_TTL_MS) {
+        applyReleaseBadge(cached.tag, cached.name);
+        return;
+    }
+    fetch("https://api.github.com/repos/STRXDEV-hub/spicetify-dynamic-theme/releases/latest")
+        .then((response) => response.json())
+        .then((data) => {
+            if (!data || !data.tag_name) return;
+            try {
+                localStorage.setItem(UPDATE_CHECK_KEY, JSON.stringify({ tag: data.tag_name, name: data.name || "", at: Date.now() }));
+            } catch (e) {}
+            applyReleaseBadge(data.tag_name, data.name);
+        })
+        .catch(() => {});
+}
 
 (function Startup() {
     if (!Spicetify.showNotification) {
         setTimeout(Startup, 300);
         return;
     }
-    // Check latest release
-    fetch("https://api.github.com/repos/JulienMaille/spicetify-dynamic-theme/releases/latest")
-        .then((response) => {
-            return response.json();
-        })
-        .then((data) => {
-            if (data.tag_name > current) {
-                const button = document.querySelector("#main-topBar-moon-button");
-                button.classList.remove("main-topBar-buddyFeed");
-                button.classList.add("main-actionButtons-button", "main-noConnection-isNotice");
-                let updateLink = document.createElement("a");
-                updateLink.setAttribute("href", "https://github.com/JulienMaille/spicetify-dynamic-theme/releases/latest");
-                updateLink.innerHTML = `v${data.tag_name} available`;
-                button.append(updateLink);
-                button._tippy.setProps({
-                    allowHTML: true,
-                    content: `Changes: ${data.name}`
-                });
-            }
-        })
-        .catch((err) => {
-            // Do something for an error here
-        });
+    checkLatestRelease();
     Spicetify.showNotification("Applied " + (settingsDark ? "dark" : "light") + " theme.");
 })();
 
