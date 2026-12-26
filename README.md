@@ -15,18 +15,18 @@ The main differences are the automated light/dark toggle, the background cover a
 #### Windows (PowerShell)
 
 ```powershell
-Invoke-WebRequest -UseBasicParsing "https://raw.githubusercontent.com/STRXDEV-hub/spicetify-dynamic-theme/main/install.ps1" | Invoke-Expression
+Invoke-WebRequest -UseBasicParsing "https://raw.githubusercontent.com/JulienMaille/spicetify-dynamic-theme/main/install.ps1" | Invoke-Expression
 ```
 
 #### Linux/MacOS (Bash)
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/STRXDEV-hub/spicetify-dynamic-theme/main/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/JulienMaille/spicetify-dynamic-theme/main/install.sh | sh
 ```
 
 #### Manual Install
 
-1. Download the [Source code (zip)](https://github.com/STRXDEV-hub/spicetify-dynamic-theme/archive/refs/heads/main.zip)
+1. Download the [Source code (zip)](https://github.com/JulienMaille/spicetify-dynamic-theme/archive/refs/heads/main.zip)
 2. Extract the files to your [Spicetify/Themes folder](https://spicetify.app/docs/development/themes/) (rename the extracted folder to `DefaultDynamic`)
 3. Copy `default-dynamic.js` and `Vibrant.min.js` to your [Spicetify/Extensions folder](https://spicetify.app/docs/advanced-usage/extensions#installing)
 4. Run:
@@ -63,13 +63,13 @@ Regression tests: `node tests/dj-background.test.js` and `node tests/perf-paths.
 #### Windows (PowerShell)
 
 ```powershell
-Invoke-WebRequest -UseBasicParsing "https://raw.githubusercontent.com/STRXDEV-hub/spicetify-dynamic-theme/main/uninstall.ps1" | Invoke-Expression
+Invoke-WebRequest -UseBasicParsing "https://raw.githubusercontent.com/JulienMaille/spicetify-dynamic-theme/main/uninstall.ps1" | Invoke-Expression
 ```
 
 #### Linux/MacOS (Bash)
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/STRXDEV-hub/spicetify-dynamic-theme/main/uninstall.sh | sh
+curl -fsSL https://raw.githubusercontent.com/JulienMaille/spicetify-dynamic-theme/main/uninstall.sh | sh
 ```
 
 #### Manual Uninstall

@@ -784,7 +784,7 @@ async function songchange(event, retries = 0) {
 
     const album_uri = meta.album_uri;
     const trackUri = dataItem.uri ?? meta.album_uri;
-    const FALLBACK_IMAGE = "https://cdn.jsdelivr.net/gh/STRXDEV-hub/spicetify-dynamic-theme@main/images/tracklist-row-song-fallback.svg";
+    const FALLBACK_IMAGE = "https://cdn.jsdelivr.net/gh/JulienMaille/spicetify-dynamic-theme@main/images/tracklist-row-song-fallback.svg";
     let bgImageRaw = meta.image_xlarge_url || meta.image_large_url || meta.image_url;
     let bgImage = toHttpCover(bgImageRaw);
     if (!bgImage) {
@@ -1291,7 +1291,7 @@ function applyReleaseBadge(tag, name) {
         button.classList.remove("main-topBar-buddyFeed");
         button.classList.add("main-actionButtons-button", "main-noConnection-isNotice");
         const updateLink = document.createElement("a");
-        updateLink.setAttribute("href", "https://github.com/STRXDEV-hub/spicetify-dynamic-theme/releases/latest");
+        updateLink.setAttribute("href", "https://github.com/JulienMaille/spicetify-dynamic-theme/releases/latest");
         updateLink.innerHTML = `v${tag} available`;
         button.append(updateLink);
         if (button._tippy && typeof button._tippy.setProps === "function") {
@@ -1311,7 +1311,7 @@ function checkLatestRelease() {
         applyReleaseBadge(cached.tag, cached.name);
         return;
     }
-    fetch("https://api.github.com/repos/STRXDEV-hub/spicetify-dynamic-theme/releases/latest")
+    fetch("https://api.github.com/repos/JulienMaille/spicetify-dynamic-theme/releases/latest")
         .then((response) => response.json())
         .then((data) => {
             if (!data || !data.tag_name) return;
