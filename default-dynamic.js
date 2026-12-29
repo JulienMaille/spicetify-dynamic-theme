@@ -52,7 +52,14 @@ async function tryExtractor(uri) {
         colorCache.delete(uri);
     }
     if (!Spicetify.colorExtractor) return null;
-    const pal = await Spicetify.colorExtractor(uri);
+    let pal;
+    try {
+        pal = await Spicetify.colorExtractor(uri);
+    } catch (e) {
+        // Spicetify's colorExtractor can throw (e.g. CORS, wrapper state);
+        // don't crash songchange — fall through to GraphQL/Vibrant paths.
+        return null;
+    }
     const hex = pickFromPalette(pal);
     if (hex) setCachedColor(uri, hex);
     return hex;
